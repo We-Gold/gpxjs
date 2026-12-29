@@ -212,8 +212,8 @@ describe('calculateDuration', () => {
 
 		// Same total duration either way; the threshold only changes how
 		// much of it counts as "moving" versus "resting".
-		expect(permissive.totalDuration).toBe(1)
-		expect(strict.totalDuration).toBe(1)
+		expect(permissive.totalDuration).toBe(2)
+		expect(strict.totalDuration).toBe(2)
 		expect(permissive.movingDuration).toBe(1)
 		expect(strict.movingDuration).toBe(0)
 	})
@@ -249,7 +249,7 @@ describe('calculateDuration', () => {
 		// The last point is 12s after the first, but the lookback window used
 		// to average speed only covers the last 10s of movement, so it
 		// contributes nothing to the moving duration here.
-		expect(totalDuration).toBe(11)
+		expect(totalDuration).toBe(12)
 		expect(movingDuration).toBe(0)
 	})
 

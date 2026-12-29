@@ -97,14 +97,14 @@ export const calculateDuration = ((
 	calculOptions: Options = DEFAULT_OPTIONS
 ): Duration => {
 	const { avgSpeedThreshold } = calculOptions
-	const allTimedPoints: { time: Date; distance: number }[] = []
 	const cumulative: number[] = [0]
+	let startTime: Date | null = null
+	let endTime: Date | null = null
 	let lastTime = 0
 
 	for (let i = 0; i < points.length - 1; i++) {
 		const currentPoint = points[i]
 		const time = currentPoint.time
-		const dist = distance.cumulative[i]
 		const previousPoint = cumulative[i]
 
 		if (time !== null) {
@@ -141,24 +141,24 @@ export const calculateDuration = ((
 			}
 
 			lastTime = time.getTime()
-			allTimedPoints.push({ time, distance: dist })
+			startTime ??= time
+			endTime = time
 		} else {
 			// Missing time, do not contribute to cumulative
 			cumulative.push(previousPoint)
 		}
 	}
 
+	const lastPointTime =
+		points.length > 1 ? points[points.length - 1].time : null
+	startTime ??= lastPointTime
+	endTime = lastPointTime ?? endTime
 	const totalDuration =
-		allTimedPoints.length === 0
-			? 0
-			: allTimedPoints[allTimedPoints.length - 1].time.getTime() -
-				allTimedPoints[0].time.getTime()
+		startTime && endTime ? endTime.getTime() - startTime.getTime() : 0
 
 	return {
-		startTime: allTimedPoints.length ? allTimedPoints[0].time : null,
-		endTime: allTimedPoints.length
-			? allTimedPoints[allTimedPoints.length - 1].time
-			: null,
+		startTime,
+		endTime,
 		cumulative,
 		movingDuration: cumulative[cumulative.length - 1] / 1000, // Convert to seconds
 		totalDuration: totalDuration / 1000, // Convert to seconds
