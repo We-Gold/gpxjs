@@ -369,7 +369,8 @@ The GPX 1.1 XSD defines `<trkpt>`/`<rtept>` as the same element type as a standa
 `<extensions>` has no fixed schema, so its content is kept as a plain object that mirrors the XML:
 
 - Child elements are keyed by tag name, prefix included (e.g. `gpxtpx:hr`).
-- An element with only text becomes a plain value, converted to a number when it is numeric.
+- An element with only text becomes a plain value.
+- Text and attribute values written as plain decimals (e.g. `140`, `-5`, `21.0`) are converted to numbers. Anything else, such as `007`, `0x1A`, `1e3`, or an integer too large to be represented exactly, is kept as a string.
 - Attributes are keyed as `@name`, and text alongside attributes or child elements is keyed as `#text`. XML names can't start with `@` or `#`, so these never collide with a child element, and `stringifyGPX` can write each back as the right kind of node.
 - An element that appears more than once under the same parent becomes an array.
 - Elements can nest to any depth, following the same rules at each level.

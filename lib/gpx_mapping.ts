@@ -193,11 +193,17 @@ function readExtensionValue(elem: Element): ExtensionValue {
 	return readExtensions(elem)
 }
 
+// Plain decimal notation: no leading zeros, `+`, exponent, or hex. Trailing
+// zeros are fine, since sensors often write readings like 21.0.
+const PLAIN_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/
+
+// Only converts text that is clearly a number. Anything else (e.g. 007, 0x1A,
+// 1e3) may be an ID or a code, so it's kept exactly as written.
 function toScalar(text: string): string | number {
-	// +'' is 0 rather than NaN, so '' would pass the check below and then
-	// become NaN from parseFloat. Keep it as an empty string instead.
-	if (text === '') return text
-	return Number.isNaN(+text) ? text : parseFloat(text)
+	if (!PLAIN_DECIMAL.test(text)) return text
+	const value = parseFloat(text)
+	// Digits would be lost past this point, e.g. in a long numeric ID.
+	return Math.abs(value) > Number.MAX_SAFE_INTEGER ? text : value
 }
 
 /****
