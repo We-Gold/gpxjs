@@ -253,10 +253,69 @@ describe('calculateDuration', () => {
 		expect(movingDuration).toBe(0)
 	})
 
+	test('bounds timestamp and distance reads for a dense track inside one window', () => {
+		let reads = 0
+		class CountingDate extends Date {
+			getTime() {
+				reads++
+				return super.getTime()
+			}
+		}
+		const points = Array.from({ length: 1001 }, (_, i) =>
+			point({ time: new CountingDate(i) })
+		)
+		const cumulative = new Proxy(
+			points.map((_, i) => i),
+			{
+				get(target, key) {
+					reads++
+					return Reflect.get(target, key)
+				},
+			}
+		)
+		const { movingDuration } = calculateDuration(points, {
+			cumulative,
+			total: 1000,
+		})
+
+		expect(movingDuration).toBe(0.999)
+		expect(reads).toBeLessThanOrEqual(points.length * 4)
+	})
+
+	test('includes the ten-second boundary, skipping untimed segments', () => {
+		const points = [0, null, 0, 10000, 10001, 10002].map((ms) =>
+			point({ time: ms === null ? null : new Date(ms) })
+		)
+		const distance = { cumulative: [0, 10, 110, 110, 110, 110], total: 110 }
+		expect(calculateDuration(points, distance).cumulative).toEqual([
+			0, 0, 0, 0, 10000, 10000,
+		])
+	})
+
+	test('reconsiders older points when the clock goes backwards', () => {
+		const points = [0, 12000, 8000, 9000, 20000, 21000].map((ms) =>
+			point({ time: new Date(ms) })
+		)
+		const distance = {
+			cumulative: [0, 100, 100, 100, 100, 100],
+			total: 100,
+		}
+		expect(calculateDuration(points, distance).cumulative).toEqual([
+			0, 0, 0, 0, 1000, 1000,
+		])
+	})
+
+	test('resumes counting movement after an invalid date leaves the window', () => {
+		const points = [0, NaN, 1000, 2000, 12000, 13000].map((ms) =>
+			point({ time: new Date(ms) })
+		)
+		const distance = { cumulative: [0, 10, 20, 30, 40, 50], total: 50 }
+		expect(calculateDuration(points, distance).cumulative).toEqual([
+			0, 0, 0, 0, 0, 10000,
+		])
+	})
+
 	test('skips an untimed point within the speed-averaging lookback window', () => {
-		// The lookback loop walks backward over every prior point, not just
-		// timed ones, so it needs to tolerate one with no time in the middle
-		// of the window without breaking the average.
 		const points = [
 			point({
 				latitude: 45.0,

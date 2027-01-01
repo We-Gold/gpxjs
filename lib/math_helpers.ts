@@ -83,6 +83,81 @@ export const haversineDistance = (point1: Point, point2: Point): number => {
 }
 
 /**
+ * Tracks the timed segments in the trailing speed window. Store prefix
+ * sums at possible cutoffs so the window never needs to rescan its points.
+ */
+function createSpeedWindow() {
+	const cutoffs: {
+		timestamp: number
+		count: number
+		totalDistance: number
+		totalElapsed: number
+	}[] = []
+	let windowStart = 0
+	let ordered = true
+	let origin: number | undefined
+	let count = 0
+	let totalDistance = 0
+	let totalElapsed = 0
+	let lastInvalid = 0
+
+	return (timestamp: number, segmentDistance: number) => {
+		count++
+		if (Number.isNaN(timestamp)) {
+			// An invalid date suppresses movement until it leaves the window.
+			lastInvalid = count
+			return 0
+		}
+
+		// Sum offsets rather than large epoch timestamps.
+		origin ??= timestamp
+		const elapsed = timestamp - origin
+		totalElapsed += elapsed
+		totalDistance += segmentDistance
+
+		// The backward scan stopped at the last point older than the
+		// window. A newer sample with an equal or earlier timestamp
+		// supersedes that cutoff, even for out-of-order tracks.
+		while (
+			cutoffs.length &&
+			cutoffs[cutoffs.length - 1].timestamp >= timestamp
+		) {
+			if (cutoffs[cutoffs.length - 1].timestamp > timestamp)
+				ordered = false
+			cutoffs.pop()
+		}
+		cutoffs.push({ timestamp, count, totalDistance, totalElapsed })
+
+		const earliest = timestamp - AVERAGE_SPEED_WINDOW_MS
+		if (ordered) {
+			while (cutoffs[windowStart].timestamp < earliest) windowStart++
+		} else {
+			// A clock jumping back and forth could repeatedly traverse
+			// the same cutoffs. Binary search instead. Only one cutoff
+			// per millisecond can remain in the inclusive window.
+			let end = cutoffs.length - 1
+			windowStart = Math.max(0, end - AVERAGE_SPEED_WINDOW_MS)
+			while (windowStart < end) {
+				const mid = Math.floor((windowStart + end) / 2)
+				if (cutoffs[mid].timestamp < earliest) windowStart = mid + 1
+				else end = mid
+			}
+		}
+
+		const before = cutoffs[windowStart - 1]
+		const skipped = before?.count ?? 0
+		if (lastInvalid > skipped) return 0
+
+		// Sum of ages in the window, including repeated timestamps.
+		const sumTime =
+			(count - skipped) * elapsed -
+			(totalElapsed - (before?.totalElapsed ?? 0))
+		const sumDistances = totalDistance - (before?.totalDistance ?? 0)
+		return sumTime > 0 ? sumDistances / sumTime : 0
+	}
+}
+
+/**
  * Calculates duration statistics based on distance traveled and the time taken.
  *
  *
@@ -99,6 +174,7 @@ export const calculateDuration = ((
 	const { avgSpeedThreshold } = calculOptions
 	const allTimedPoints: { time: Date; distance: number }[] = []
 	const cumulative: number[] = [0]
+	const speedWindow = createSpeedWindow()
 	let lastTime = 0
 
 	for (let i = 0; i < points.length - 1; i++) {
@@ -108,26 +184,14 @@ export const calculateDuration = ((
 		const previousPoint = cumulative[i]
 
 		if (time !== null) {
-			const movingTime = time.getTime() - lastTime
+			const timestamp = time.getTime()
+			const movingTime = timestamp - lastTime
+			const avgSpeed = speedWindow(
+				timestamp,
+				distance.cumulative[i + 1] - dist
+			)
 
 			if (movingTime > 0) {
-				// Calculate average speed over the last 10 seconds
-				let sumDistances = 0
-				let sumTime = 0
-
-				for (let j = i; j >= 0; j--) {
-					const prevTime = points[j].time?.getTime()
-					if (prevTime !== undefined) {
-						const timeDiff = time.getTime() - prevTime
-						if (timeDiff > AVERAGE_SPEED_WINDOW_MS) break
-						sumDistances +=
-							distance.cumulative[j + 1] - distance.cumulative[j]
-						sumTime += timeDiff
-					}
-				}
-
-				const avgSpeed = sumTime > 0 ? sumDistances / sumTime : 0
-
 				// Determine if average speed indicates resting
 				const nextCumul =
 					avgSpeed > avgSpeedThreshold
@@ -140,7 +204,7 @@ export const calculateDuration = ((
 				cumulative.push(previousPoint)
 			}
 
-			lastTime = time.getTime()
+			lastTime = timestamp
 			allTimedPoints.push({ time, distance: dist })
 		} else {
 			// Missing time, do not contribute to cumulative
